@@ -1,0 +1,40 @@
+name: DevOps-CD
+'on':
+  workflow_run:
+    workflows: [DevOps]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  update:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == 'hongsun-sc/sec-app'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hongsun-sc/sec-yaml
+          ref: main
+          token: ${{ secrets.GH_TOKEN }}
+      - name: Update API image
+        env:
+          MESSAGE: ${{ github.event.workflow_run.head_commit.message }}
+          SOURCE: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          tag=$(printf '%s\n' "$MESSAGE" | sed -n '1p')
+          [[ "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          test "${#tag}" -le 50
+          head=$(git ls-remote https://github.com/hongsun-sc/sec-app.git refs/heads/main | cut -f1)
+          test "$head" = "$SOURCE"
+          test "$(grep -Ec '^[[:space:]]+image: hongsun1021/sec-api:[^ ]+$' api.yaml)" = 1
+          sed -Ei "s|^([[:space:]]+image: hongsun1021/sec-api:)[^ ]+$|\1$tag|" api.yaml
+          git diff --quiet -- api.yaml && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- api.yaml
+          git commit -m "Update sec-api to $tag"
+          git push origin HEAD:main

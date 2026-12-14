@@ -53,32 +53,3 @@ jobs:
             docker tag sec-api:test "$target"
             docker push "$target"
           done
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - name: Update K3S API deployment
-        env:
-          HOST: ${{ secrets.K3S_HOST }}
-          LOGIN: ${{ secrets.K3S_USER || 'ec2-user' }}
-          KEY: ${{ secrets.K3S_SSH_KEY }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          set -euo pipefail
-          test -n "$KEY"
-          test "$LOGIN" = ec2-user
-          [[ "$HOST" =~ ^[0-9.]+$ ]]
-          [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,49}$ ]]
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$KEY" | tr -d '\r' > "$key"
-          unset KEY
-          ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new "$LOGIN@$HOST" "
-            set -e
-            sudo -n k3s kubectl -n default set image deployment/sec-api api=hongsun1021/sec-api:$TAG
-            sudo -n k3s kubectl -n default rollout status deployment/sec-api --timeout=180s
-            sudo -n k3s kubectl -n default get deployment sec-api -o wide
-          "
-
